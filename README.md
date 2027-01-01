@@ -20,7 +20,8 @@ A compliance-first, multi-country cryptocurrency exchange engineering foundation
 - Persistent limit orders, per-market serialized matching, price-time priority, partial fills, and cancellation.
 - Atomic trade settlement across base and quote currency ledger accounts.
 - Idempotency protection for credits and order submission.
-- Append-only security audit events and database-backed request limits per sandbox API key.
+- Append-only security audit events and database-backed request limits per sandbox API key (120 requests/minute by default).
+- Sandbox matching is restricted to an explicit market allowlist (BTC-USD by default) and globally serialized for correctness.
 - Go in-memory matching-engine prototype, retained as a separate component.
 - PostgreSQL migration checks, Python integration tests, Go tests, and GitHub Actions CI.
 
