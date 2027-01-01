@@ -93,3 +93,11 @@ $$;
 CREATE TRIGGER security_audit_append_only
 BEFORE UPDATE OR DELETE ON security_audit_events
 FOR EACH ROW EXECUTE FUNCTION reject_security_audit_mutation();
+
+-- One rolling fixed-minute counter per sandbox key fingerprint; raw secrets are never stored.
+CREATE TABLE sandbox_rate_limits (
+    key_fingerprint CHAR(64) PRIMARY KEY CHECK (key_fingerprint ~ '^[0-9a-f]{64}$'),
+    window_start TIMESTAMPTZ NOT NULL,
+    request_count INTEGER NOT NULL CHECK (request_count > 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
