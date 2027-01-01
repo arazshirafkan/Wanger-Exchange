@@ -47,6 +47,7 @@ X-Actor-ID: demo-buyer
 - Order quantities are integer sandbox lots; fractional asset quantities are not implemented.
 - `price_minor × quantity` must fit in a signed 64-bit integer.
 - A buy reserves quote currency at its limit price; a sell reserves base quantity.
+- Cancellation preserves the unfilled quantity in the order record while releasing the full remaining hold.
 - A trade settles base and quote ledger entries atomically.
 - Price improvement is released from the buyer's hold.
 - Each currency balances independently in every posted ledger transaction.
