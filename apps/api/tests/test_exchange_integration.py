@@ -122,6 +122,7 @@ def test_persistent_matching_settlement_and_cancel_release(client):
     read = client.get(f"/v1/sandbox/orders/{order_id}", headers=headers(seller))
     assert read.status_code == 200
     assert read.json()["status"] == "cancelled"
+    assert read.json()["remaining_quantity"] == 5
 
 
 def test_insufficient_funds_reject_order(client):
@@ -190,3 +191,16 @@ def test_database_rate_limit_is_shared_key_scoped(client):
     with pytest.raises(ExchangeError) as exc:
         enforce_rate_limit(fingerprint, actor, limit=2)
     assert exc.value.status_code == 429
+
+def test_market_must_be_explicitly_enabled(client):
+    actor = f"market-{uuid4()}"
+    create_account(client, actor, "ETH")
+    create_account(client, actor, "USD")
+    credit(client, actor, "USD", 1000)
+    response = client.post(
+        "/v1/sandbox/orders",
+        json={"market": "ETH-USD", "side": "buy", "price_minor": 10, "quantity": 1,
+              "idempotency_key": f"disabled-market-{uuid4()}"},
+        headers=headers(actor),
+    )
+    assert response.status_code == 422
