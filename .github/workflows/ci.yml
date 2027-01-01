@@ -55,6 +55,10 @@ jobs:
         env:
           PGPASSWORD: wanger_test
         run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/migrations/0001_ledger.sql
+      - name: Apply persistent exchange core migration
+        env:
+          PGPASSWORD: wanger_test
+        run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/migrations/0002_exchange_core.sql
       - name: Verify ledger constraints and immutability
         env:
           PGPASSWORD: wanger_test
