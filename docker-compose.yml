@@ -2,12 +2,11 @@ services:
   api:
     build:
       context: ./apps/api
-    env_file:
-      - .env
     environment:
       DATABASE_URL: postgresql://wanger:wanger_local_only@postgres:5432/wanger_exchange
       TRADING_MODE: simulation
       LIVE_TRADING_ENABLED: "false"
+      SANDBOX_API_KEY: ${SANDBOX_API_KEY:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
