@@ -135,3 +135,39 @@ def test_insufficient_funds_reject_order(client):
         headers=headers(actor),
     )
     assert response.status_code == 409
+
+def test_order_idempotency_and_actor_scoped_access(client):
+    owner = f"owner-{uuid4()}"
+    intruder = f"intruder-{uuid4()}"
+    create_account(client, owner, "BTC")
+    create_account(client, owner, "USD")
+    credit(client, owner, "USD", 20_000)
+    key = f"same-order-{uuid4()}"
+    first = order(client, owner, "buy", 100, 10, key)
+    replay = order(client, owner, "buy", 100, 10, key)
+    assert first["order_id"] == replay["order_id"]
+    assert replay["replayed"] is True
+
+    hidden = client.get(f"/v1/sandbox/orders/{first['order_id']}", headers=headers(intruder))
+    assert hidden.status_code == 404
+    forbidden_cancel = client.delete(
+        f"/v1/sandbox/orders/{first['order_id']}", headers=headers(intruder)
+    )
+    assert forbidden_cancel.status_code == 404
+
+
+def test_order_mutation_is_audited(client):
+    actor = f"audit-{uuid4()}"
+    create_account(client, actor, "BTC")
+    create_account(client, actor, "USD")
+    credit(client, actor, "USD", 10_000)
+    submitted = order(client, actor, "buy", 50, 2)
+    import psycopg
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as conn:
+        count = conn.execute(
+            """SELECT COUNT(*) FROM security_audit_events
+               WHERE actor_id=%s AND action='exchange.order.place'
+                 AND target_id=%s AND outcome='success'""",
+            (actor, submitted["order_id"]),
+        ).fetchone()[0]
+    assert count == 1
