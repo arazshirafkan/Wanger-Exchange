@@ -10,6 +10,7 @@ import secrets
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import exchange
@@ -74,10 +75,10 @@ class CreditRequest(BaseModel):
 
 
 class OrderRequest(BaseModel):
-    market: str = Field(pattern=r"^[A-Za-z0-9]{2,12}-[A-Za-z0-9]{2,12}$")
+    market: str = Field(pattern=r"^[A-Za-z]{3}-[A-Za-z]{3}$")
     side: Literal["buy", "sell"]
-    price_minor: int = Field(gt=0, le=10**12)
-    quantity: int = Field(gt=0, le=10**12)
+    price_minor: int = Field(gt=0, le=3_000_000_000)
+    quantity: int = Field(gt=0, le=3_000_000_000)
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @field_validator("market")
@@ -103,9 +104,7 @@ def require_sandbox_actor(
 
 @app.exception_handler(exchange.ExchangeError)
 async def exchange_error_handler(_, exc: exchange.ExchangeError):
-    return __import__("fastapi").responses.JSONResponse(
-        status_code=exc.status_code, content={"detail": str(exc)}
-    )
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
 
 @app.get("/health")
