@@ -83,6 +83,7 @@ def credit_sandbox_balance(actor: str, currency: str, amount_minor: int, idempot
     currency = currency.upper()
     fingerprint = sha256(f"{actor}|{currency}|{amount_minor}".encode()).hexdigest()
     with connect_db() as conn, conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (idempotency_key,))
         cur.execute(
             "SELECT id, reference_id FROM ledger_transactions WHERE idempotency_key=%s",
             (idempotency_key,),
@@ -182,7 +183,11 @@ def place_limit_order(actor: str, market: str, side: str, price_minor: int, quan
         f"{actor}|{market}|{side}|{price_minor}|{quantity}".encode()
     ).hexdigest()
     order_id = uuid4()
+    if price_minor * quantity > 9_000_000_000_000_000_000:
+        raise ExchangeError("order notional exceeds the supported integer range", 422)
     with connect_db() as conn, conn.cursor() as cur:
+        # Lock the idempotency key before the market to avoid duplicate-request races.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (idempotency_key,))
         # Serialize matching for one market. Different markets can proceed concurrently.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (market,))
         cur.execute(
