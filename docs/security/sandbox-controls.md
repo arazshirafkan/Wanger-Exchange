@@ -6,6 +6,7 @@
 - The key is compared with a constant-time comparison; the secret is never logged.
 - If the key is absent, mutations fail closed with HTTP 503.
 - Incorrect credentials are rejected and logged without recording the supplied key.
+- Authenticated sandbox requests share a PostgreSQL-backed fixed-window limit per API-key fingerprint; raw keys are never stored.
 - Owner-scoped reads and cancellation prevent one actor from reading or cancelling another actor's orders.
 - SQL transactions atomically combine order state, holds, trade records, and ledger postings.
 - Per-market advisory locks serialize matching; idempotency keys are serialized to prevent duplicate submissions.
@@ -15,7 +16,7 @@
 
 ## Not production controls
 
-The sandbox key is a shared development secret, and `X-Actor-ID` is a caller-supplied sandbox namespace. This is not end-user authentication, authorization, MFA, or identity proofing. The current service has no production session system, per-user rate limiting, WAF policy, HSM integration, key ceremony, secret manager integration, or independent penetration test.
+The sandbox key is a shared development secret, and `X-Actor-ID` is a caller-supplied sandbox namespace. This is not end-user authentication, authorization, MFA, or identity proofing. The current service has no production session system, per-user/device abuse controls, WAF policy, HSM integration, key ceremony, secret manager integration, or independent penetration test.
 
 ## Before any production consideration
 
