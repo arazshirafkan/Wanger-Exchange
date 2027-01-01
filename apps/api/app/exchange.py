@@ -340,6 +340,7 @@ def cancel_order(actor: str, order_id: str):
         if order["owner_id"] != actor:
             _audit(cur, actor, "exchange.order.cancel", "exchange_order", str(order_id),
                    outcome="denied", metadata={"reason": "actor_scope"})
+            conn.commit()
             raise ExchangeError("order does not belong to this sandbox actor", 404)
         if order["status"] in ("filled", "cancelled"):
             return {"order_id": str(order_id), "status": order["status"], "already_final": True}
@@ -371,6 +372,7 @@ def get_order(actor: str, order_id: str):
             if exists:
                 _audit(cur, actor, "exchange.order.read", "exchange_order", str(order_id),
                        outcome="denied", metadata={"reason": "actor_scope"})
+                conn.commit()
             raise ExchangeError("order not found", 404)
         _audit(cur, actor, "exchange.order.read", "exchange_order", str(order_id))
         row["id"] = str(row["id"])
