@@ -101,7 +101,8 @@ def require_sandbox_actor(
     if len(configured_key) < 32:
         raise HTTPException(status_code=503, detail="sandbox mutations require a SANDBOX_API_KEY of at least 32 characters")
     if not x_sandbox_key or not secrets.compare_digest(x_sandbox_key.encode(), configured_key.encode()):
-        logger.warning("sandbox_auth_denied", extra={"actor_id": x_actor_id or "anonymous"})
+        safe_actor = x_actor_id if x_actor_id and re.fullmatch(r"[A-Za-z0-9_.:@-]{3,80}", x_actor_id) else "anonymous"
+        logger.warning("sandbox_auth_denied", extra={"actor_id": safe_actor})
         raise HTTPException(status_code=401, detail="invalid sandbox credentials")
     if not x_actor_id or not re.fullmatch(r"[A-Za-z0-9_.:@-]{3,80}", x_actor_id):
         raise HTTPException(status_code=401, detail="a valid X-Actor-ID header is required")
