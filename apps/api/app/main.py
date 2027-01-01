@@ -24,6 +24,11 @@ SANDBOX_JURISDICTIONS = {
     for code in os.getenv("SANDBOX_JURISDICTIONS", "").split(",")
     if code.strip()
 }
+SANDBOX_MARKETS = {
+    code.strip().upper()
+    for code in os.getenv("SANDBOX_MARKETS", "BTC-USD").split(",")
+    if code.strip()
+}
 logger = logging.getLogger("wanger_exchange.security")
 
 if TRADING_MODE != "simulation" or LIVE_TRADING_ENABLED:
@@ -162,6 +167,8 @@ def read_sandbox_balance(currency: str, actor: str = Depends(require_sandbox_act
 
 @app.post("/v1/sandbox/orders", status_code=201)
 def submit_sandbox_order(payload: OrderRequest, actor: str = Depends(require_sandbox_actor)):
+    if payload.market not in SANDBOX_MARKETS:
+        raise HTTPException(status_code=422, detail="market is not enabled for sandbox testing")
     return exchange.place_limit_order(
         actor, payload.market, payload.side, payload.price_minor,
         payload.quantity, payload.idempotency_key,
