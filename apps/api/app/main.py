@@ -71,7 +71,7 @@ class AccountRequest(BaseModel):
 
 class CreditRequest(BaseModel):
     currency: str = Field(pattern=r"^[A-Za-z]{3}$")
-    amount_minor: int = Field(gt=0, le=10**15)
+    amount_minor: int = Field(strict=True, gt=0, le=10**15)
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @field_validator("currency")
@@ -83,8 +83,8 @@ class CreditRequest(BaseModel):
 class OrderRequest(BaseModel):
     market: str = Field(pattern=r"^[A-Za-z]{3}-[A-Za-z]{3}$")
     side: Literal["buy", "sell"]
-    price_minor: int = Field(gt=0, le=3_000_000_000)
-    quantity: int = Field(gt=0, le=3_000_000_000)
+    price_minor: int = Field(strict=True, gt=0, le=3_000_000_000)
+    quantity: int = Field(strict=True, gt=0, le=3_000_000_000)
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
 
     @field_validator("market")
