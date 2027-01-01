@@ -363,3 +363,31 @@ def get_order(actor: str, order_id: str):
         row["id"] = str(row["id"])
         row["created_at"] = row["created_at"].isoformat()
         return row
+
+def enforce_rate_limit(key_fingerprint: str, actor: str, limit: int = 120):
+    """Enforce a shared-key fixed-window limit across API workers."""
+    denied = False
+    with connect_db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """INSERT INTO sandbox_rate_limits (key_fingerprint, window_start, request_count)
+               VALUES (%s, date_trunc('minute', now()), 1)
+               ON CONFLICT (key_fingerprint) DO UPDATE
+               SET window_start = EXCLUDED.window_start,
+                   request_count = CASE
+                       WHEN sandbox_rate_limits.window_start = EXCLUDED.window_start
+                       THEN sandbox_rate_limits.request_count + 1
+                       ELSE 1
+                   END,
+                   updated_at = now()
+               RETURNING request_count""",
+            (key_fingerprint,),
+        )
+        count = int(cur.fetchone()["request_count"])
+        if count > limit:
+            _audit(cur, actor, "security.rate_limit", "sandbox_api_key",
+                   key_fingerprint[:12], outcome="denied", metadata={"limit_per_minute": limit})
+            denied = True
+    if denied:
+        raise ExchangeError("sandbox API rate limit exceeded", 429)
+
+
