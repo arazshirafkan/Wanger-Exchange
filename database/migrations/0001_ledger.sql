@@ -54,22 +54,34 @@ FOR EACH ROW EXECUTE FUNCTION guard_ledger_transaction_mutation();
 CREATE FUNCTION guard_ledger_entry_mutation()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP IN ('UPDATE', 'DELETE') AND EXISTS (
-        SELECT 1 FROM ledger_transactions
-        WHERE id = OLD.transaction_id AND status = 'posted'
-    ) THEN
-        RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
-    END IF;
-    IF TG_OP IN ('INSERT', 'UPDATE') AND EXISTS (
-        SELECT 1 FROM ledger_transactions
-        WHERE id = NEW.transaction_id AND status = 'posted'
-    ) THEN
-        RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
-    END IF;
-    IF TG_OP = 'DELETE' THEN
+    IF TG_OP = 'UPDATE' THEN
+        IF EXISTS (
+            SELECT 1 FROM ledger_transactions
+            WHERE id = OLD.transaction_id AND status = 'posted'
+        ) OR EXISTS (
+            SELECT 1 FROM ledger_transactions
+            WHERE id = NEW.transaction_id AND status = 'posted'
+        ) THEN
+            RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
+        END IF;
+        RETURN NEW;
+    ELSIF TG_OP = 'DELETE' THEN
+        IF EXISTS (
+            SELECT 1 FROM ledger_transactions
+            WHERE id = OLD.transaction_id AND status = 'posted'
+        ) THEN
+            RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
+        END IF;
         RETURN OLD;
+    ELSE
+        IF EXISTS (
+            SELECT 1 FROM ledger_transactions
+            WHERE id = NEW.transaction_id AND status = 'posted'
+        ) THEN
+            RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
+        END IF;
+        RETURN NEW;
     END IF;
-    RETURN NEW;
 END;
 $$;
 
