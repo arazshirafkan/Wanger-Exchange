@@ -150,6 +150,8 @@ def account_balance(actor: str, currency: str):
         row = cur.fetchone()
         if not row:
             raise ExchangeError("sandbox account not found", 404)
+        _audit(cur, actor, "sandbox.balance.read", "ledger_account", str(row["account_id"]),
+               metadata={"currency": currency})
         return {key: (str(value) if key == "account_id" else value) for key, value in row.items()}
 
 
@@ -336,6 +338,8 @@ def cancel_order(actor: str, order_id: str):
         )
         order = cur.fetchone()
         if order["owner_id"] != actor:
+            _audit(cur, actor, "exchange.order.cancel", "exchange_order", str(order_id),
+                   outcome="denied", metadata={"reason": "actor_scope"})
             raise ExchangeError("order does not belong to this sandbox actor", 404)
         if order["status"] in ("filled", "cancelled"):
             return {"order_id": str(order_id), "status": order["status"], "already_final": True}
@@ -362,7 +366,13 @@ def get_order(actor: str, order_id: str):
         )
         row = cur.fetchone()
         if not row:
+            cur.execute("SELECT id FROM exchange_orders WHERE id=%s", (order_id,))
+            exists = cur.fetchone()
+            if exists:
+                _audit(cur, actor, "exchange.order.read", "exchange_order", str(order_id),
+                       outcome="denied", metadata={"reason": "actor_scope"})
             raise ExchangeError("order not found", 404)
+        _audit(cur, actor, "exchange.order.read", "exchange_order", str(order_id))
         row["id"] = str(row["id"])
         row["created_at"] = row["created_at"].isoformat()
         return row
