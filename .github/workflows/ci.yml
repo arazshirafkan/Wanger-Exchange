@@ -83,7 +83,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://wanger:wanger_test@localhost:5432/wanger_exchange_integration
       TEST_DATABASE_URL: postgresql://wanger:wanger_test@localhost:5432/wanger_exchange_integration
-      SANDBOX_API_KEY: ci-sandbox-test-key
+      SANDBOX_API_KEY: ci-sandbox-test-key-0123456789abcdef
       TRADING_MODE: simulation
       LIVE_TRADING_ENABLED: "false"
     steps:
