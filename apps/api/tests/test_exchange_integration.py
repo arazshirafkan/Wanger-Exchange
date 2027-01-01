@@ -204,3 +204,13 @@ def test_market_must_be_explicitly_enabled(client):
         headers=headers(actor),
     )
     assert response.status_code == 422
+
+def test_fractional_minor_units_are_rejected(client):
+    actor = f"strict-{uuid4()}"
+    create_account(client, actor, "USD")
+    response = client.post(
+        "/v1/sandbox/credits",
+        json={"currency": "USD", "amount_minor": 10.5, "idempotency_key": f"strict-{uuid4()}"},
+        headers=headers(actor),
+    )
+    assert response.status_code == 422
