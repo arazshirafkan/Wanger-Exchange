@@ -337,7 +337,7 @@ def cancel_order(actor: str, order_id: str):
         if order["status"] in ("filled", "cancelled"):
             return {"order_id": str(order_id), "status": order["status"], "already_final": True}
         cur.execute(
-            """UPDATE exchange_orders SET status='cancelled', remaining_quantity=0, updated_at=now()
+            """UPDATE exchange_orders SET status='cancelled', updated_at=now()
                WHERE id=%s""",
             (order_id,),
         )
