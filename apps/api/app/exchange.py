@@ -186,9 +186,11 @@ def place_limit_order(actor: str, market: str, side: str, price_minor: int, quan
     if price_minor * quantity > 9_000_000_000_000_000_000:
         raise ExchangeError("order notional exceeds the supported integer range", 422)
     with connect_db() as conn, conn.cursor() as cur:
+        # Sandbox safety: serialize order mutations globally until multi-market
+        # account-lock ordering has been stress-tested and formally reviewed.
+        cur.execute("SELECT pg_advisory_xact_lock(741852963)")
         # Lock the idempotency key before the market to avoid duplicate-request races.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (idempotency_key,))
-        # Serialize matching for one market. Different markets can proceed concurrently.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (market,))
         cur.execute(
             """SELECT id, request_fingerprint, status, remaining_quantity
@@ -325,6 +327,7 @@ def cancel_order(actor: str, order_id: str):
         found = cur.fetchone()
         if not found:
             raise ExchangeError("order not found", 404)
+        cur.execute("SELECT pg_advisory_xact_lock(741852963)")
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (found["market"],))
         cur.execute(
             """SELECT id, owner_id, status FROM exchange_orders
