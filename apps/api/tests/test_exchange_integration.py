@@ -171,3 +171,22 @@ def test_order_mutation_is_audited(client):
             (actor, submitted["order_id"]),
         ).fetchone()[0]
     assert count == 1
+
+def test_missing_sandbox_key_fails_closed(client, monkeypatch):
+    monkeypatch.delenv("SANDBOX_API_KEY", raising=False)
+    response = client.post("/v1/sandbox/accounts", json={"currency": "USD"},
+                           headers={"X-Actor-ID": f"actor-{uuid4()}"})
+    assert response.status_code == 503
+
+
+def test_database_rate_limit_is_shared_key_scoped(client):
+    from hashlib import sha256
+    from app.exchange import ExchangeError, enforce_rate_limit
+
+    fingerprint = sha256(f"rate-key-{uuid4()}".encode()).hexdigest()
+    actor = f"rate-actor-{uuid4()}"
+    enforce_rate_limit(fingerprint, actor, limit=2)
+    enforce_rate_limit(fingerprint, actor, limit=2)
+    with pytest.raises(ExchangeError) as exc:
+        enforce_rate_limit(fingerprint, actor, limit=2)
+    assert exc.value.status_code == 429
