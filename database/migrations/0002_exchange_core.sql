@@ -101,3 +101,71 @@ CREATE TABLE sandbox_rate_limits (
     request_count INTEGER NOT NULL CHECK (request_count > 0),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Cross-table currency invariants: an entry/hold must use its account's currency.
+CREATE FUNCTION ensure_ledger_entry_currency_matches_account()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE account_currency CHAR(3);
+BEGIN
+    SELECT currency INTO account_currency FROM ledger_accounts WHERE id = NEW.account_id;
+    IF account_currency IS NULL OR account_currency <> NEW.currency THEN
+        RAISE EXCEPTION 'ledger entry currency must match its account currency';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER ledger_entry_account_currency
+BEFORE INSERT OR UPDATE ON ledger_entries
+FOR EACH ROW EXECUTE FUNCTION ensure_ledger_entry_currency_matches_account();
+
+CREATE FUNCTION ensure_hold_currency_matches_account()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE account_currency CHAR(3);
+BEGIN
+    SELECT currency INTO account_currency FROM ledger_accounts WHERE id = NEW.account_id;
+    IF account_currency IS NULL OR account_currency <> NEW.currency THEN
+        RAISE EXCEPTION 'ledger hold currency must match its account currency';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER ledger_hold_account_currency
+BEFORE INSERT OR UPDATE ON ledger_holds
+FOR EACH ROW EXECUTE FUNCTION ensure_hold_currency_matches_account();
+
+CREATE FUNCTION validate_exchange_trade_orders()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    buy_market TEXT;
+    sell_market TEXT;
+    buy_side TEXT;
+    sell_side TEXT;
+    buy_limit BIGINT;
+    sell_limit BIGINT;
+    buy_remaining BIGINT;
+    sell_remaining BIGINT;
+BEGIN
+    SELECT market, side, price_minor, remaining_quantity
+      INTO buy_market, buy_side, buy_limit, buy_remaining
+      FROM exchange_orders WHERE id = NEW.buy_order_id;
+    SELECT market, side, price_minor, remaining_quantity
+      INTO sell_market, sell_side, sell_limit, sell_remaining
+      FROM exchange_orders WHERE id = NEW.sell_order_id;
+
+    IF buy_market IS NULL OR sell_market IS NULL
+       OR buy_side <> 'buy' OR sell_side <> 'sell'
+       OR buy_market <> sell_market OR NEW.market <> buy_market THEN
+        RAISE EXCEPTION 'trade must reference a buy and sell order in the same market';
+    END IF;
+    IF NEW.price_minor > buy_limit OR NEW.price_minor < sell_limit THEN
+        RAISE EXCEPTION 'trade price is outside the two order limits';
+    END IF;
+    IF NEW.quantity > buy_remaining OR NEW.quantity > sell_remaining THEN
+        RAISE EXCEPTION 'trade quantity exceeds an order remaining quantity';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER exchange_trade_order_invariants
+BEFORE INSERT ON exchange_trades
+FOR EACH ROW EXECUTE FUNCTION validate_exchange_trade_orders();
