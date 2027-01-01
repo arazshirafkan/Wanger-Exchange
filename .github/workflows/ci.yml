@@ -31,7 +31,7 @@ jobs:
           go-version: "1.22"
       - name: Test matching engine
         working-directory: services/matching-engine
-        run: go test ./...
+        run: go test -race ./...
 
   ledger-database:
     runs-on: ubuntu-latest
