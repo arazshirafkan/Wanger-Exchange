@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(
     reason="set TEST_DATABASE_URL to run PostgreSQL integration tests",
 )
 
-API_KEY = "ci-sandbox-test-key"
+API_KEY = "ci-sandbox-test-key-0123456789abcdef"
 
 
 @pytest.fixture
