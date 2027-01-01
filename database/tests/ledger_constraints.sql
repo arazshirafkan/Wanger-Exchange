@@ -2,6 +2,11 @@
 \set ON_ERROR_STOP on
 
 BEGIN;
+INSERT INTO ledger_accounts (id, owner_id, currency, account_type) VALUES
+ ('30000000-0000-4000-8000-000000000001', 'ci-customer', 'USD', 'customer_sandbox'),
+ ('30000000-0000-4000-8000-000000000002', 'ci-clearing', 'USD', 'system'),
+ ('30000000-0000-4000-8000-000000000003', 'ci-customer-2', 'USD', 'customer_sandbox'),
+ ('30000000-0000-4000-8000-000000000004', 'ci-clearing-2', 'USD', 'system');
 INSERT INTO ledger_transactions (id, idempotency_key, reference_type, reference_id)
 VALUES ('10000000-0000-4000-8000-000000000001', 'ci-balanced-1', 'test', 'balanced');
 INSERT INTO ledger_entries (id, transaction_id, account_id, currency, amount_minor)
