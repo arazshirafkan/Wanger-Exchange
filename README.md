@@ -1,88 +1,98 @@
 # Wanger Exchange
 
-A compliance-first, multi-country cryptocurrency exchange platform foundation.
+A compliance-first, multi-country cryptocurrency exchange engineering foundation.
 
-> **Development status:** pre-launch engineering only. This repository is not an offer of financial services and is not authorized to accept customer funds, custody real assets, or execute live trades. All trading and wallet flows are test-only until the required legal, regulatory, security, and operational approvals are independently verified.
+> **Development status:** pre-launch sandbox only. This repository is not authorized to accept customer funds, custody real assets, or execute live trades. The synthetic credit faucet and all exchange routes are test-only.
 
 ## Product direction
 
-- **Market:** cryptocurrency spot exchange foundation
-- **Scope:** multi-country architecture with explicit jurisdiction activation gates
-- **Custody:** hybrid custody architecture (self-custody and controlled custody paths are designed separately)
+- **Market:** cryptocurrency spot trading foundation
+- **Scope:** multi-country architecture with jurisdiction-specific production gates
+- **Custody:** hybrid custody is a future architecture target; no custody implementation is active
 - **Default mode:** sandbox / simulation only
 - **Source of truth:** this Git repository
 
-## Architecture principles
+## Implemented foundation
 
-1. Compliance and jurisdiction policy are enforced server-side, not hidden in the UI.
-2. No country is enabled by default for production services.
-3. Ledger entries are immutable, balanced, and double-entry.
-4. Matching is deterministic and isolated from wallet and ledger mutation.
-5. External chain integrations are adapters; chain-specific code never becomes the source of accounting truth.
-6. Secrets are injected at runtime and never committed.
-7. Every privileged action is authenticated, authorized, auditable, and rate-limited.
-8. Fail closed when compliance, risk, or jurisdiction decisions are unavailable.
+- FastAPI sandbox API with fail-closed shared-key authentication.
+- PostgreSQL-backed double-entry ledger with integer minor units and append-only posted entries.
+- Sandbox accounts, synthetic test credits, and posted/held/available balance calculations.
+- Persistent limit orders, per-market serialized matching, price-time priority, partial fills, and cancellation.
+- Atomic trade settlement across base and quote currency ledger accounts.
+- Idempotency protection for credits and order submission.
+- Append-only security audit events and database-backed request limits per sandbox API key (120 requests/minute by default).
+- Sandbox matching is restricted to an explicit market allowlist (BTC-USD by default) and globally serialized for correctness.
+- Go in-memory matching-engine prototype, retained as a separate component.
+- PostgreSQL migration checks, Python integration tests, Go tests, and GitHub Actions CI.
 
-## Initial stack
+## Safety boundary
 
-- API: Python 3.12, FastAPI, Pydantic
-- Matching engine: Go
-- Data: PostgreSQL
-- Cache / ephemeral coordination: Redis
-- Event transport: NATS JetStream (local development profile)
-- Local orchestration: Docker Compose
+The API hard-codes live trading, customer deposits, custody, and withdrawals to unavailable. The sandbox credit endpoint issues synthetic ledger entries only; it does not represent a bank transfer, blockchain deposit, or real asset.
+
+The shared sandbox key and caller-supplied actor header are for local testing, not production identity or authorization. Do not expose this API publicly. Production authentication, MFA, KYC/AML, fiat rails, chain adapters, custody, withdrawal workflows, and production risk controls are not implemented.
+
+A global product ambition does not authorize operation in every jurisdiction. No production jurisdiction can be enabled through the current API.
+
+## Stack
+
+- API and orchestration: Python 3.12, FastAPI, Pydantic, psycopg 3
+- Matching prototype: Go
+- Persistence: PostgreSQL 16
+- Local infrastructure: Docker Compose, Redis, NATS JetStream
 - CI: GitHub Actions
 
 ## Repository layout
 
 ```text
-apps/
-  api/                 FastAPI application
-services/
-  matching-engine/     deterministic sandbox matching engine
-packages/
-  contracts/           shared API/event contracts (future)
-database/
-  migrations/          database migrations (future)
-docs/
-  architecture/        system design and decisions
-  compliance/          jurisdiction and launch controls
-  security/            security boundaries and threat model
-infra/
-  docker/              local development infrastructure
-tests/
-  integration/         cross-service tests (future)
+apps/api/                 FastAPI sandbox API and PostgreSQL workflows
+services/matching-engine/ Go in-memory matching prototype
+database/migrations/      append-only ledger and exchange schema
+database/tests/           PostgreSQL constraint integration checks
+docs/architecture/        architecture and ledger invariants
+docs/api/                 sandbox API usage
+docs/compliance/          jurisdiction and launch gates
+docs/security/            threat model and implemented controls
 ```
 
-## Quick start
+## Local setup
 
-Requirements: Docker Compose, Python 3.12+, Go 1.22+.
+Requirements: Docker Compose v2 and Python 3.12+.
 
-1. Copy `.env.example` to `.env` and replace local-only values.
-2. Start dependencies: `docker compose up -d postgres redis nats`.
-3. Start the API: `cd apps/api && python -m venv .venv && . .venv/bin/activate && pip install -e '.[dev]' && uvicorn app.main:app --reload`.
-4. Run API tests: `cd apps/api && pytest`.
-5. Run matching engine tests: `cd services/matching-engine && go test ./...`.
+1. Copy `.env.example` to `.env`.
+2. Set a unique, long `SANDBOX_API_KEY`. Never reuse a production secret.
+3. Start the stack: `docker compose up --build -d`.
+4. Apply migrations in order:
+   ```sh
+   docker compose exec -T postgres psql -U wanger -d wanger_exchange < database/migrations/0001_ledger.sql
+   docker compose exec -T postgres psql -U wanger -d wanger_exchange < database/migrations/0002_exchange_core.sql
+   ```
+5. API health: `http://127.0.0.1:8000/health`.
+6. Interactive sandbox API docs: `http://127.0.0.1:8000/docs`.
 
-The API health endpoint is `GET /health`. It does not imply production readiness.
+For request examples, amount semantics, and endpoint details, see [Sandbox API documentation](docs/api/sandbox-api.md).
 
-## Safety and launch gates
+## Tests
 
-Production launch is intentionally blocked until all of the following are completed and approved:
+```sh
+cd apps/api
+python -m pip install -e '.[dev]'
+python -m pytest
+cd ../../services/matching-engine
+go test ./...
+```
 
-- jurisdiction-by-jurisdiction legal assessment and required registrations/licences;
-- documented AML/CFT, sanctions, KYC, consumer-protection, privacy, and reporting controls;
-- custody design review, key-management controls, independent security assessment, and recovery exercises;
-- ledger reconciliation, proof and safeguarding controls where applicable;
-- market-abuse monitoring, risk limits, incident response, and operational staffing;
-- independent penetration testing and a signed production-readiness decision.
+PostgreSQL integration tests require `TEST_DATABASE_URL` and migrations 0001 and 0002 applied. GitHub Actions provisions a disposable PostgreSQL service and runs these tests automatically.
 
-No production country is enabled by default. See [compliance launch gates](docs/compliance/launch-gates.md).
+## Production launch gates
+
+Production remains blocked pending jurisdiction-by-jurisdiction legal advice and all required authorizations; AML/CFT, sanctions, KYC, privacy, consumer protection, and reporting controls; custody and key-management design; independent security assessment; reconciliation and operational controls; and a documented production-readiness approval.
+
+See [compliance launch gates](docs/compliance/launch-gates.md) and [security controls](docs/security/sandbox-controls.md).
 
 ## Security reporting
 
-Do not publish vulnerabilities, credentials, private keys, customer data, or production configuration in issues. Until a private security contact is configured, report no sensitive details publicly. See [security policy](SECURITY.md).
+Do not publish credentials, private keys, customer data, or sensitive vulnerability details in public issues. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-No open-source license has been selected yet. Unless and until a license is added, standard copyright restrictions apply.
+No open-source license has been selected. Standard copyright restrictions apply.

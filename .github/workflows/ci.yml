@@ -55,7 +55,58 @@ jobs:
         env:
           PGPASSWORD: wanger_test
         run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/migrations/0001_ledger.sql
+      - name: Apply persistent exchange core migration
+        env:
+          PGPASSWORD: wanger_test
+        run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/migrations/0002_exchange_core.sql
       - name: Verify ledger constraints and immutability
         env:
           PGPASSWORD: wanger_test
         run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/tests/ledger_constraints.sql
+
+  exchange-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wanger
+          POSTGRES_PASSWORD: wanger_test
+          POSTGRES_DB: wanger_exchange_integration
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wanger -d wanger_exchange_integration"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://wanger:wanger_test@localhost:5432/wanger_exchange_integration
+      TEST_DATABASE_URL: postgresql://wanger:wanger_test@localhost:5432/wanger_exchange_integration
+      SANDBOX_API_KEY: ci-sandbox-test-key-0123456789abcdef
+      TRADING_MODE: simulation
+      LIVE_TRADING_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply database migrations
+        env:
+          PGPASSWORD: wanger_test
+        run: |
+          psql -h localhost -U wanger -d wanger_exchange_integration -v ON_ERROR_STOP=1 -f database/migrations/0001_ledger.sql
+          psql -h localhost -U wanger -d wanger_exchange_integration -v ON_ERROR_STOP=1 -f database/migrations/0002_exchange_core.sql
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install API and test dependencies
+        run: python -m pip install -e "apps/api[dev]"
+      - name: Run PostgreSQL exchange integration tests
+        run: python -m pytest apps/api/tests/test_exchange_integration.py
+
+  container-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config -q
+      - name: Build sandbox API image
+        run: docker build --tag wanger-exchange-api:ci apps/api
