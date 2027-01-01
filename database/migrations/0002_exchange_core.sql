@@ -1,0 +1,94 @@
+-- Persistent sandbox exchange core. No live asset or payment integration.
+CREATE TABLE ledger_accounts (
+    id UUID PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    account_type TEXT NOT NULL CHECK (account_type IN ('customer_sandbox', 'system')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'frozen', 'closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (owner_id, currency, account_type)
+);
+
+ALTER TABLE ledger_entries
+    ADD CONSTRAINT ledger_entries_account_fk
+    FOREIGN KEY (account_id) REFERENCES ledger_accounts(id);
+
+CREATE VIEW ledger_account_balances AS
+SELECT a.id AS account_id, a.owner_id, a.currency, a.account_type, a.status,
+       COALESCE(SUM(e.amount_minor), 0)::BIGINT AS posted_balance_minor
+FROM ledger_accounts a
+LEFT JOIN ledger_entries e ON e.account_id = a.id
+GROUP BY a.id, a.owner_id, a.currency, a.account_type, a.status;
+
+CREATE TABLE exchange_orders (
+    id UUID PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    market TEXT NOT NULL CHECK (market ~ '^[A-Z0-9]{2,12}-[A-Z0-9]{2,12}$'),
+    side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+    order_type TEXT NOT NULL DEFAULT 'limit' CHECK (order_type = 'limit'),
+    price_minor BIGINT NOT NULL CHECK (price_minor > 0),
+    quantity BIGINT NOT NULL CHECK (quantity > 0),
+    remaining_quantity BIGINT NOT NULL CHECK (remaining_quantity >= 0 AND remaining_quantity <= quantity),
+    status TEXT NOT NULL CHECK (status IN ('open', 'partially_filled', 'filled', 'cancelled')),
+    idempotency_key TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX exchange_orders_book_idx
+    ON exchange_orders(market, side, price_minor, created_at, id)
+    WHERE status IN ('open', 'partially_filled');
+
+CREATE TABLE exchange_trades (
+    id UUID PRIMARY KEY,
+    market TEXT NOT NULL,
+    buy_order_id UUID NOT NULL REFERENCES exchange_orders(id),
+    sell_order_id UUID NOT NULL REFERENCES exchange_orders(id),
+    price_minor BIGINT NOT NULL CHECK (price_minor > 0),
+    quantity BIGINT NOT NULL CHECK (quantity > 0),
+    ledger_transaction_id UUID NOT NULL UNIQUE REFERENCES ledger_transactions(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX exchange_trades_market_time_idx ON exchange_trades(market, created_at DESC);
+
+CREATE TABLE ledger_holds (
+    id UUID PRIMARY KEY,
+    order_id UUID NOT NULL REFERENCES exchange_orders(id),
+    account_id UUID NOT NULL REFERENCES ledger_accounts(id),
+    currency CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    original_amount_minor BIGINT NOT NULL CHECK (original_amount_minor > 0),
+    remaining_amount_minor BIGINT NOT NULL CHECK (remaining_amount_minor >= 0),
+    status TEXT NOT NULL CHECK (status IN ('active', 'released')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    released_at TIMESTAMPTZ,
+    UNIQUE(order_id, account_id),
+    CHECK ((status = 'active' AND remaining_amount_minor > 0 AND released_at IS NULL)
+        OR (status = 'released' AND remaining_amount_minor = 0 AND released_at IS NOT NULL))
+);
+CREATE INDEX ledger_holds_account_active_idx
+    ON ledger_holds(account_id) WHERE status = 'active';
+
+CREATE TABLE security_audit_events (
+    id UUID PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('success', 'denied', 'failure')),
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX security_audit_events_actor_time_idx
+    ON security_audit_events(actor_id, created_at DESC);
+CREATE INDEX security_audit_events_target_idx
+    ON security_audit_events(target_type, target_id);
+
+-- Audit records are append-only, including for application roles.
+CREATE FUNCTION reject_security_audit_mutation()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'security audit events are append-only';
+END;
+$$;
+CREATE TRIGGER security_audit_append_only
+BEFORE UPDATE OR DELETE ON security_audit_events
+FOR EACH ROW EXECUTE FUNCTION reject_security_audit_mutation();
