@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import secrets
+from hashlib import sha256
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -99,6 +100,11 @@ def require_sandbox_actor(
         raise HTTPException(status_code=401, detail="invalid sandbox credentials")
     if not x_actor_id or not re.fullmatch(r"[A-Za-z0-9_.:@-]{3,80}", x_actor_id):
         raise HTTPException(status_code=401, detail="a valid X-Actor-ID header is required")
+    try:
+        limit = int(os.getenv("SANDBOX_RATE_LIMIT_PER_MINUTE", "120"))
+    except ValueError:
+        limit = 120
+    exchange.enforce_rate_limit(sha256(configured_key.encode()).hexdigest(), x_actor_id, max(1, limit))
     return x_actor_id
 
 
