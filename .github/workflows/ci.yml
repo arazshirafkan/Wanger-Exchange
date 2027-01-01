@@ -32,3 +32,30 @@ jobs:
       - name: Test matching engine
         working-directory: services/matching-engine
         run: go test ./...
+
+  ledger-database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wanger
+          POSTGRES_PASSWORD: wanger_test
+          POSTGRES_DB: wanger_exchange_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wanger -d wanger_exchange_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply ledger migration
+        env:
+          PGPASSWORD: wanger_test
+        run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/migrations/0001_ledger.sql
+      - name: Verify ledger constraints and immutability
+        env:
+          PGPASSWORD: wanger_test
+        run: psql -h localhost -U wanger -d wanger_exchange_test -v ON_ERROR_STOP=1 -f database/tests/ledger_constraints.sql
