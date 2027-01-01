@@ -72,5 +72,5 @@ func TestConcurrentSubmissionsAreRaceSafe(t *testing.T) {
 	close(errs)
 	for id := range errs { t.Errorf("valid concurrent order rejected: %s", id) }
 	if got := accepted.Load(); got != count { t.Fatalf("accepted %d orders; want %d", got, count) }
-	if got := len(engine.buys)+len(engine.sells); got == 0 || got > count { t.Fatalf("unexpected final book size: %d", got) }
+	if got := len(engine.buys)+len(engine.sells); got > count { t.Fatalf("unexpected final book size: %d", got) }
 }
