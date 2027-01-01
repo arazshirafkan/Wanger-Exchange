@@ -1,10 +1,18 @@
-"""Sandbox-only API entry point."""
+"""Sandbox-only Wanger Exchange API.
+
+Mutating routes require a configured sandbox API key and actor header.
+Production trading, deposits, custody, and withdrawals are deliberately absent.
+"""
+import logging
 import os
 import re
+import secrets
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field, field_validator
+
+from app import exchange
 
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 TRADING_MODE = os.getenv("TRADING_MODE", "simulation").strip().lower()
@@ -14,6 +22,7 @@ SANDBOX_JURISDICTIONS = {
     for code in os.getenv("SANDBOX_JURISDICTIONS", "").split(",")
     if code.strip()
 }
+logger = logging.getLogger("wanger_exchange.security")
 
 if TRADING_MODE != "simulation" or LIVE_TRADING_ENABLED:
     raise RuntimeError(
@@ -23,8 +32,8 @@ if TRADING_MODE != "simulation" or LIVE_TRADING_ENABLED:
 
 app = FastAPI(
     title="Wanger Exchange API",
-    version="0.1.0",
-    description="Pre-launch sandbox API; health is not production-readiness or authorization.",
+    version="0.2.0",
+    description="Pre-launch sandbox API. It cannot process real assets or authorize production services.",
 )
 
 
@@ -34,6 +43,7 @@ class RuntimeStatus(BaseModel):
     live_trading_available: Literal[False]
     customer_deposits_available: Literal[False]
     custody_operations_available: Literal[False]
+    withdrawals_available: Literal[False]
 
 
 class JurisdictionStatus(BaseModel):
@@ -41,6 +51,61 @@ class JurisdictionStatus(BaseModel):
     sandbox_feature_testing_enabled: bool
     production_services_enabled: Literal[False]
     note: str
+
+
+class AccountRequest(BaseModel):
+    currency: str = Field(pattern=r"^[A-Za-z]{3}$")
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str) -> str:
+        return value.upper()
+
+
+class CreditRequest(BaseModel):
+    currency: str = Field(pattern=r"^[A-Za-z]{3}$")
+    amount_minor: int = Field(gt=0, le=10**15)
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str) -> str:
+        return value.upper()
+
+
+class OrderRequest(BaseModel):
+    market: str = Field(pattern=r"^[A-Za-z0-9]{2,12}-[A-Za-z0-9]{2,12}$")
+    side: Literal["buy", "sell"]
+    price_minor: int = Field(gt=0, le=10**12)
+    quantity: int = Field(gt=0, le=10**12)
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+
+    @field_validator("market")
+    @classmethod
+    def normalize_market(cls, value: str) -> str:
+        return value.upper()
+
+
+def require_sandbox_actor(
+    x_sandbox_key: str | None = Header(default=None),
+    x_actor_id: str | None = Header(default=None),
+) -> str:
+    configured_key = os.getenv("SANDBOX_API_KEY", "").strip()
+    if not configured_key:
+        raise HTTPException(status_code=503, detail="sandbox mutations are disabled until SANDBOX_API_KEY is configured")
+    if not x_sandbox_key or not secrets.compare_digest(x_sandbox_key, configured_key):
+        logger.warning("sandbox_auth_denied", extra={"actor_id": x_actor_id or "anonymous"})
+        raise HTTPException(status_code=401, detail="invalid sandbox credentials")
+    if not x_actor_id or not re.fullmatch(r"[A-Za-z0-9_.:@-]{3,80}", x_actor_id):
+        raise HTTPException(status_code=401, detail="a valid X-Actor-ID header is required")
+    return x_actor_id
+
+
+@app.exception_handler(exchange.ExchangeError)
+async def exchange_error_handler(_, exc: exchange.ExchangeError):
+    return __import__("fastapi").responses.JSONResponse(
+        status_code=exc.status_code, content={"detail": str(exc)}
+    )
 
 
 @app.get("/health")
@@ -56,6 +121,7 @@ def runtime_status() -> RuntimeStatus:
         live_trading_available=False,
         customer_deposits_available=False,
         custody_operations_available=False,
+        withdrawals_available=False,
     )
 
 
@@ -70,3 +136,42 @@ def jurisdiction_status(country_code: str) -> JurisdictionStatus:
         production_services_enabled=False,
         note="Sandbox testing only. This flag is not legal authorization.",
     )
+
+
+@app.post("/v1/sandbox/accounts", status_code=201)
+def ensure_sandbox_account(payload: AccountRequest, actor: str = Depends(require_sandbox_actor)):
+    return exchange.create_account(actor, payload.currency)
+
+
+@app.post("/v1/sandbox/credits", status_code=201)
+def add_sandbox_credit(payload: CreditRequest, actor: str = Depends(require_sandbox_actor)):
+    return exchange.credit_sandbox_balance(actor, payload.currency, payload.amount_minor, payload.idempotency_key)
+
+
+@app.get("/v1/sandbox/balances/{currency}")
+def read_sandbox_balance(currency: str, actor: str = Depends(require_sandbox_actor)):
+    if not re.fullmatch(r"[A-Za-z]{3}", currency):
+        raise HTTPException(status_code=422, detail="currency must be a three-letter code")
+    return exchange.account_balance(actor, currency.upper())
+
+
+@app.post("/v1/sandbox/orders", status_code=201)
+def submit_sandbox_order(payload: OrderRequest, actor: str = Depends(require_sandbox_actor)):
+    return exchange.place_limit_order(
+        actor, payload.market, payload.side, payload.price_minor,
+        payload.quantity, payload.idempotency_key,
+    )
+
+
+@app.get("/v1/sandbox/orders/{order_id}")
+def read_sandbox_order(order_id: str, actor: str = Depends(require_sandbox_actor)):
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
+        raise HTTPException(status_code=422, detail="order_id must be a UUID")
+    return exchange.get_order(actor, order_id)
+
+
+@app.delete("/v1/sandbox/orders/{order_id}")
+def cancel_sandbox_order(order_id: str, actor: str = Depends(require_sandbox_actor)):
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
+        raise HTTPException(status_code=422, detail="order_id must be a UUID")
+    return exchange.cancel_order(actor, order_id)
