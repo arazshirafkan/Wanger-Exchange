@@ -53,13 +53,16 @@ FOR EACH ROW EXECUTE FUNCTION guard_ledger_transaction_mutation();
 
 CREATE FUNCTION guard_ledger_entry_mutation()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
-DECLARE
-    target_transaction_id UUID;
 BEGIN
-    target_transaction_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.transaction_id ELSE NEW.transaction_id END;
-    IF EXISTS (
+    IF TG_OP IN ('UPDATE', 'DELETE') AND EXISTS (
         SELECT 1 FROM ledger_transactions
-        WHERE id = target_transaction_id AND status = 'posted'
+        WHERE id = OLD.transaction_id AND status = 'posted'
+    ) THEN
+        RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') AND EXISTS (
+        SELECT 1 FROM ledger_transactions
+        WHERE id = NEW.transaction_id AND status = 'posted'
     ) THEN
         RAISE EXCEPTION 'entries for posted ledger transactions are immutable';
     END IF;
