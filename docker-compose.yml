@@ -7,6 +7,8 @@ services:
       TRADING_MODE: simulation
       LIVE_TRADING_ENABLED: "false"
       SANDBOX_API_KEY: ${SANDBOX_API_KEY:-}
+      SANDBOX_MARKETS: ${SANDBOX_MARKETS:-BTC-USD}
+      SANDBOX_RATE_LIMIT_PER_MINUTE: ${SANDBOX_RATE_LIMIT_PER_MINUTE:-120}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
